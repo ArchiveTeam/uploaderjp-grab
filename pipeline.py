@@ -4,6 +4,7 @@ import datetime
 from distutils.version import StrictVersion
 import gzip
 import hashlib
+import json
 import os
 import re
 import shutil
@@ -55,7 +56,7 @@ WGET_AT = find_executable(
     'Wget+AT',
     HigherVersion(
         r'(GNU Wget 1\.[0-9]{2}\.[0-9]{1}-at\.[0-9]{8}\.[0-9]{2})[^0-9a-zA-Z\.-_]',
-        'GNU Wget 1.21.3-at.20260319.01'
+        'GNU Wget 1.21.3-at.20261202.02'
     ),
     [
         './wget-at',
@@ -72,7 +73,7 @@ if not WGET_AT:
 #
 # Update this each time you make a non-cosmetic change.
 # It will be added to the WARC files and reported to the tracker.
-VERSION = '20261207.02'
+VERSION = '20261209.01'
 TRACKER_ID = 'uploaderjp'
 TRACKER_HOST = 'legacy-api.arpa.li'
 MULTI_ITEM_SIZE = 1
@@ -372,16 +373,23 @@ class WgetArgs(object):
         wget_args = [
             WGET_AT,
             '-nv',
+            '--config', ItemInterpolation('%(item_dir)s/.wgetrc'),
             '--no-hsts',
             '--host-lookups', 'dns',
             '--hosts-file', '/dev/null',
             '--resolvconf-file', '/dev/null',
-            '--dns-servers', ','.join([
+            '--dns-servers', 'tls://doughstack.archiveteam.org',
+            '--dns-bootstrap-servers', ','.join([
                 '1.1.1.1',
                 '1.0.0.1',
                 '2606:4700:4700::1111',
                 '2606:4700:4700::1001',
             ]),
+            '--dns-request-flags', 'ad,do',
+            '--dns-edns-option', '3,26,15:0000',
+            '--dns-edns-option', '65001:' + item['sigs']['doh'].encode().hex(),
+            '--warc-dns-request-response',
+            '--shuffle-dns',
             '--reject-reserved-subnets',
             #'--prefer-family', ('IPv4' if 'PREFER_IPV4' in os.environ else 'IPv6'),
             '--content-on-error',
@@ -394,7 +402,6 @@ class WgetArgs(object):
             '--no-parent',
             '--page-requisites',
             '--timeout', '60',
-            '--connect-timeout', '10',
             '--tries', 'inf',
             '--span-hosts',
             '--waitretry', '30',
@@ -408,6 +415,14 @@ class WgetArgs(object):
             '--impersonate', 'firefox148-h1',
             '--header', 'Accept-Encoding: identity'
         ]
+
+        with open(os.path.join(item['item_dir'], '.wgetrc'), 'w') as f:
+            for name, value in {
+                'x-wget-at-tracker-signatures-full': item['sigs']['full'],
+                'x-wget-at-tracker-signatures-partial': item['sigs']['partial'],
+                'x-wget-at-tracker-signatures-items': json.dumps(item['sigs']['items']),
+            }.items():
+                f.write('warc_header = {}: {}\n'.format(name, value))
 
         for item_name in item['item_name'].split('\0'):
             wget_args.extend(['--warc-header', 'x-wget-at-project-item-name: '+item_name])
@@ -428,7 +443,10 @@ class WgetArgs(object):
                 raise Exception('Unknown item')
 
         if 'bind_address' in globals():
-            wget_args.extend(['--bind-address', globals()['bind_address']])
+            wget_args.extend([
+                '--bind-address', globals()['bind_address'],
+                '--bind-dns-address', globals()['bind_address']
+            ])
             print('')
             print('*** Wget will bind address at {0} ***'.format(
                 globals()['bind_address']))

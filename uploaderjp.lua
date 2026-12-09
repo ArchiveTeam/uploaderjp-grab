@@ -660,8 +660,14 @@ wget.callbacks.write_to_warc = function(url, http_stat)
 
   if status_code == 404
     and not (
-      item_type == "file"
-      and string.match(url["url"], "^https?://u[a-zA-Z0-9]*%.getuploader%.com/[^/%?#]+/download/[0-9]+$")
+      (
+        item_type == "file"
+        and string.match(url["url"], "^https?://u[a-zA-Z0-9]*%.getuploader%.com/[^/%?#]+/download/[0-9]+$")
+      )
+      or (
+        item_type == "uploader"
+        and string.match(url["url"], "^https?://u[a-zA-Z0-9]*%.getuploader%.com/[^/%?#]+/?$")
+      )
     ) then
     abort_item()
     return false
@@ -913,7 +919,8 @@ wget.callbacks.write_to_warc = function(url, http_stat)
     local html = read_file(http_stat["local_file"])
     if not (
       (
-        string.match(html, "<title>404 Not Found | uploader%.jp</title>")
+        item_type == "file"
+        and string.match(html, "<title>404 Not Found | uploader%.jp</title>")
         and string.match(html, "<p>あなたが要求したファイルは存在しません。削除されたか、アドレスが間違っています。</p>")
       )
       or (
@@ -921,6 +928,10 @@ wget.callbacks.write_to_warc = function(url, http_stat)
         and string.match(html, "<p>アドレスが間違っているか、ユーザーが存在しないため、アクセスできません。</p>")
       )
     ) then
+      if item_type == "uploader" then
+        abort_item()
+        return false
+      end
       retry_url = true
       return false
     end
